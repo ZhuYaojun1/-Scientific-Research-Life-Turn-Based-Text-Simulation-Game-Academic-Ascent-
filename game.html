@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>《科研人生：回合制文字模拟游戏》-学术攀登</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>.fallback{padding:16px;background:#fff3cd;border:1px solid #ffe69c;border-radius:12px;color:#7a5a00;margin:12px}</style>
+</head>
+<body class="bg-gray-50">
+  <div id="root">
+    <div class="fallback">
+      如长时间空白：可能是网络屏蔽了前端依赖（React/Babel/Tailwind）。请联网后刷新，或参考入口页的“打不开怎么办”。
+    </div>
+  </div>
+
+  <script type="text/babel">
+    const { useState, useMemo } = React;
+    const clamp = (v, min = 0, max = 100) => Math.max(min, Math.min(max, v));
+    const rnd = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+    const chance = (p) => Math.random() < p;
+
+    function Progress({ label, value, color = "bg-blue-500" }) {
+      return (
+        <div className="mb-2">
+          <div className="flex justify-between text-xs text-gray-500 mb-1">
+            <span>{label}</span>
+            <span>{value}</span>
+          </div>
+          <div className="w-full h-2 bg-gray-200 rounded-full overflow-hidden">
+            <div className={color + " h-2"} style={{ width: clamp(value) + "%" }} />
+          </div>
+        </div>
+      );
+    }
+    function StatBadge({ label, value }) {
+      return (
+        <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2">
+          <span className="text-gray-500 text-xs">{label}</span>
+          <span className="font-semibold">{value}</span>
+        </div>
+      );
+    }
+
+    const GRANT_WINDOWS = [
+      { key: "city", name: "市级项目", months: [4,5,6], bonus: { writing: 2, research: 2 }, stress: 6 },
+      { key: "prov", name: "省自然基金", months: [3,4,5], bonus: { writing: 3, research: 3 }, stress: 8 },
+      { key: "nsfc", name: "国家自然科学基金", months: [1,2,3], bonus: { writing: 4, research: 4 }, stress: 10 },
+    ];
+    const weekToMonth = (w) => ((Math.ceil(w / 4) - 1) % 12) + 1;
+
+    const MENTORS = [
+      { key: "chen", name: "陈老师", directions:["免疫学","IgG","生物信息学"], methods:["scRNA-seq","Flow cytometry","Western Blot"], highlights:["哺乳动物免疫/IgG工程","单细胞免疫图谱","与医院联合课题"], style:"重视方法学扎实与数据复现" },
+      { key: "li", name: "李老师", directions:["蛋白质组学","代谢组学","免疫代谢"], methods:["LC-MS/MS","SDS-PAGE","Ni-NTA"], highlights:["质谱平台共建","跨组学整合","企业合作"], style:"强调大样本与统计严谨" },
+      { key: "zhang", name: "张老师", directions:["表观遗传","染色质调控","免疫记忆"], methods:["ChIP-seq","ATAC-seq","CUT&Tag"], highlights:["跨物种比较","信号通路与染色质互作"], style:"注重假设驱动与对照设计" },
+      { key: "wang", name: "王老师", directions:["结构生物学","抗体工程","药物发现"], methods:["Cryo-EM","负染","SEC/纯化"], highlights:["大分子复合物结构解析","与药企共同开发"], style:"追求高分辨率与严谨制样" },
+      { key: "zhao", name: "赵老师", directions:["生物信息学","小鼠","多组学集成"], methods:["RNA-seq","scATAC-seq","Python/ML"], highlights:["AI驱动序列与结构设计","公开数据再利用"], style:"强调代码规范与可复用性" },
+    ];
+    const KEYMAP = [
+      [/(ig\\s*y|抗体|哺乳动物|免疫)/i, "免疫学"], [/(单细胞|sc\\s*rna|scRNA)/i, "scRNA-seq"],
+      [/(流式|flow)/i, "Flow cytometry"], [/(wb|western)/i, "Western Blot"],
+      [/(蛋白质组|质谱|lc-?ms)/i, "LC-MS/MS"], [/(Ni-?NTA|his|亲和纯化)/i, "Ni-NTA"],
+      [/(sds|page)/i, "SDS-PAGE"], [/(表观|染色质|chip)/i, "ChIP-seq"],
+      [/(atac)/i, "ATAC-seq"], [/(cut.?tag)/i, "CUT&Tag"], [/(冷冻电镜|cryo)/i, "Cryo-EM"],
+      [/(rna-?seq|转录组)/i, "RNA-seq"], [/(scatac)/i, "scATAC-seq"], [/(python|ml|机器学习|AI)/i, "Python/ML"],
+    ];
+    function parseNeeds(text){ const hits=new Set(); KEYMAP.forEach(([re,tag])=>{ if(re.test(text)) hits.add(tag); }); return Array.from(hits); }
+    function matchScore(mentor, needsTags){ const a=new Set([...(mentor.directions||[]), ...(mentor.methods||[])]); let score=0; needsTags.forEach(t=>{ if(a.has(t)) score+=1; }); return score; }
+
+    const FAILS = {
+      "SDS-PAGE":[{r:"胶浓度/涂胶不均→条带弯曲",fix:"按分子量优化分离胶比例，确保无气泡；预热运行缓冲液。"}, {r:"样品盐分高→条带拖尾",fix:"透析/脱盐或稀释样品；降低上样盐浓度。"}, {r:"过热→扩散",fix:"降低电压或加冰浴，使用冷却模块。"}],
+      "Western Blot":[{r:"转膜气泡→信号缺失",fix:"滚压排气泡；检查转膜垫片与电流。"}, {r:"一抗问题→特异性差",fix:"换WB-validated抗体；一抗滴定；做阴阳性对照。"}, {r:"封闭/洗涤不足→背景高",fix:"延长封闭；加Tween-20并增加洗涤。"}],
+      "Flow cytometry":[{r:"补偿矩阵不当",fix:"单染做补偿；检查光谱重叠。"}, {r:"荧光串色/面板设计差",fix:"降低高亮通道密度；更换荧光组合。"}, {r:"死细胞高影响门控",fix:"加活/死染；优化消化流程。"}],
+      "ELISA":[{r:"包被不均/板间差大",fix:"高结合板；统一包被条件；板间校准孔。"}, {r:"标准曲线超线性范围",fix:"扩大稀释梯度；重复低/高点。"}, {r:"洗板不足→背景高",fix:"增加洗板次数并延长浸泡。"}],
+      "Ni-NTA":[{r:"裂解不充分→得率低",fix:"优化裂解缓冲与超声；加DNase。"}, {r:"洗脱竞争离子设置不佳",fix:"优化咪唑浓度梯度；避免一次性过高。"}, {r:"金属流失→结合差",fix:"再生树脂或更换，检查pH与螯合剂。"}],
+      "qPCR":[{r:"引物二聚体/熔解曲线异常",fix:"重设计引物；提高退火温度；NTC检查。"}, {r:"模板降解/抑制剂残留",fix:"改进提取纯化；稀释曲线评估抑制。"}, {r:"扩增效率<90%",fix:"做标准曲线调整引物与反应体系。"}],
+      "RNA-seq":[{r:"RIN低/片段化异常",fix:"RNA保护剂；控温；核查rRNA去除/PolyA选择。"}, {r:"建库低复杂度/接头污染",fix:"降PCR循环；磁珠纯化；用UMI。"}, {r:"批次效应明显",fix:"平衡批次；内参/Spike-in；下游Combat校正。"}],
+      "scRNA-seq":[{r:"活率<70%",fix:"优化消化过滤；冷链快转；去死细胞试剂。"}, {r:"双细胞率高/空油滴多",fix:"降上样浓度；校准芯片；严格计数。"}, {r:"线粒体比例高",fix:"温和处理；去除受损细胞；阈值过滤。"}],
+      "ChIP-seq":[{r:"交联不足/过度→片段异常",fix:"优化甲醛时间浓度；超声/核酸酶参数曲线。"}, {r:"抗体特异性/滴度不足",fix:"ChIP-grade抗体；IgG/输入对照；增起始量。"}, {r:"反交联/纯化失败→回收低",fix:"延长反交联；Proteinase K/RNase；柱纯化提效。"}],
+      "ATAC-seq":[{r:"核破裂过度→背景高",fix:"温和核提取；优化Tn5缓冲与时间。"}, {r:"转座过度/不足",fix:"做时间梯度；定量Tn5活性；控细胞数。"}, {r:"线粒体reads过高",fix:"优化裂解；去除受损细胞；降反应强度。"}],
+      "CUT&Tag":[{r:"抗体结合不足/定位差",fix:"延长孵育；优洗涤；核查pA-Tn5活性。"}, {r:"背景高/片段偏移",fix:"增强洗涤；抑制剂；缩短反应时间。"}, {r:"文库偏短/偏长",fix:"调转座时间；片段选择调磁珠比例。"}],
+      "scATAC-seq":[{r:"核纯度不足/碎片异常",fix:"改进核分离；温和裂解冷链操作。"}, {r:"双核率高",fix:"控上样；过滤聚集核；优化计数。"}, {r:"低复杂度文库",fix:"增起始核数；降PCR循环；改进清洗。"}],
+      "LC-MS/MS":[{r:"柱堵塞/峰拖尾",fix:"过滤样本；反冲柱；优化梯度与流速。"}, {r:"离子抑制/信号漂移",fix:"清洁离子源；稀释样本；内标校正。"}, {r:"保留时间不稳",fix:"查溶剂配比与泵稳定；温控一致。"}],
+      "Cryo-EM":[{r:"冰层过厚/过薄",fix:"优化吹膜湿度；筛网格与位置。"}, {r:"Preferred orientation",fix:"换栅格/表面活性剂；倾斜收集。"}, {r:"辐照损伤/对齐失败",fix:"降总剂量；改进运动校正与CTF拟合。"}],
+      "Immunofluorescence":[{r:"固定过度/表位掩蔽",fix:"缩短固定；温和固定剂；优化抗原修复。"}, {r:"透化不足/淬灭",fix:"调透化剂和时间；抗淬灭封片剂。"}, {r:"非特异染色",fix:"封闭血清/蛋白；提高洗涤强度。"}],
+    };
+    const TECH_LIST = Object.keys(FAILS);
+
+    const START = {
+      phase: "match", week: 1, year: 1, mentor: null, needsText: "", chosenTech: "",
+      research: 0, lab: 20, writing: 20, survival: 20, resilience: 20, stress: 15, energy: 70,
+      dataQuality: 0, novelty: 0, figures: 0, submission: null, natureAccepted: false, fans: 0,
+      log: [{ t: "欢迎！请先填写你的研究兴趣/技能/想学技术，我会为你匹配合适的导师。", type: "sys" }],
+    };
+    const DEFAULT_MODS = { stressGain: 1.0, xpGain: 1.0, failRate: 1.0 };
+
+    function evaluateSubmission(s){
+      const score = 0.35*clamp(s.dataQuality)+0.35*clamp(s.novelty)+0.2*clamp(s.figures)+0.1*clamp(s.writing);
+      let decision; if(score>=85) decision="accept"; else if(score>=68) decision=chance(0.6)?"major":"reject"; else decision="reject";
+      const reviews=[{reviewer:"Reviewer 1 (友善)",comment:"Overall interesting and well-executed study."},{reviewer:"Reviewer 2 (中立)",comment:"Please provide additional controls and statistics."},{reviewer:"Reviewer 3 (严苛)",comment:"The novelty is not outstanding."}];
+      return { score: Math.round(score), decision, reviews };
+    }
+    function getEnding(s){
+      if(s.natureAccepted) return { key:"nature", title:"Nature 录用！", desc:"你成为了传奇：论文上线，导师含泪，校门口横幅拉满。" };
+      if(s.stress>=100) return { key:"burnout", title:"崩溃退学", desc:"压力爆表，你决定先爱惜自己。科研之路并未结束，只是换条路走。" };
+      if(s.fans>=5000 && s.research<50) return { key:"creator", title:"科研段子手", desc:"账号爆火，你决定做全职科普人/博主。" };
+      if(s.year>3 || s.week>156){ if(s.research>=60) return { key:"graduate", title:"顺利毕业", desc:"发了几篇不错的小文章，带着热爱去拥抱更广阔的世界。" }; return { key:"delay", title:"延期毕业", desc:"时间不等人，继续加油。也许下一年就会迎来高光。" }; }
+      return null;
+    }
+
+    function App(){
+      const [state,setState]=React.useState(START);
+      const [msg,setMsg]=React.useState("");
+      const needsTags = useMemo(()=> parseNeeds(state.needsText), [state.needsText]);
+      const rankedMentors = useMemo(()=>{
+        const arr = MENTORS.map(m=>({m,score:matchScore(m,needsTags)}));
+        arr.sort((a,b)=>b.score-a.score); return arr;
+      },[needsTags]);
+
+      const apply = (delta)=> setState(x=>({...x,
+        research: clamp(delta.research ?? x.research),
+        lab: clamp(delta.lab ?? x.lab),
+        writing: clamp(delta.writing ?? x.writing),
+        survival: clamp(delta.survival ?? x.survival),
+        resilience: clamp(delta.resilience ?? x.resilience),
+        stress: clamp(delta.stress ?? x.stress),
+        energy: clamp(delta.energy ?? x.energy),
+        dataQuality: clamp(delta.dataQuality ?? x.dataQuality),
+        novelty: clamp(delta.novelty ?? x.novelty),
+        figures: clamp(delta.figures ?? x.figures),
+        fans: Math.max(0, delta.fans ?? x.fans),
+      }));
+      const nextWeek = ()=> setState(x=>({...x,week:x.week+1,year:1+Math.floor((x.week)/52)}));
+      const requestMentor=(m,score)=>{
+        const pass = chance(Math.min(0.9,0.4+0.15*score));
+        const log = pass?`你发出沟通请求，${m.name}认可你的研究动机与准备度，愿意接收你加入课题。`:`${m.name}建议你先补齐些背景（如方法先修/预研），稍后再联系。`;
+        setState(x=>({...x,mentor:pass?m:x.mentor,log:[...x.log,{t:`【导师反馈】${log}`,type:pass?"sys":"event"}],phase:pass?"play":x.phase}));
+      };
+
+      const doExperiment=()=>{
+        if(!state.mentor){setMsg("请先完成导师互选与确认。");return;}
+        if(state.energy<10){setMsg("你太累了，先休息一下再说。");return;}
+        const mods=DEFAULT_MODS;
+        const tech = state.chosenTech && FAILS[state.chosenTech]? state.chosenTech : Object.keys(FAILS)[rnd(0,Object.keys(FAILS).length-1)];
+        const baseGain=rnd(6,12)+Math.floor(state.lab/10);
+        const fail=chance(0.25*mods.failRate*(1-state.lab/200));
+        if(fail){
+          const e=FAILS[tech][rnd(0,FAILS[tech].length-1)];
+          apply({research:Math.max(0,state.research-2),dataQuality:Math.max(0,state.dataQuality-rnd(2,5)),stress:state.stress+Math.round(rnd(6,12)*mods.stressGain),energy:state.energy-rnd(10,15)});
+          setState(x=>({...x,log:[...x.log,{t:`【行动】做实验：${tech} 失败 → 原因：${e.r}（建议：${e.fix}）`,type:"action"}]}));
+        }else{
+          apply({research:state.research+Math.floor(baseGain*mods.xpGain),dataQuality:state.dataQuality+rnd(4,8),stress:state.stress+Math.round(rnd(2,6)*mods.stressGain),energy:state.energy-rnd(8,12),lab:state.lab+1});
+          setState(x=>({...x,log:[...x.log,{t:`【行动】做实验：${tech} 成功推进，数据质量提升。`,type:"action"}]}));
+        }
+        apply({stress:state.stress-Math.floor(state.resilience/20)});
+        nextWeek(); setMsg("");
+        const end=getEnding({...state}); if(end) setState(x=>({...x,phase:"end"}));
+      };
+
+      const analyzeWrite=()=>{
+        if(!state.mentor){setMsg("请先完成导师互选与确认。");return;}
+        apply({writing:state.writing+2,figures:state.figures+rnd(5,10),stress:state.stress+rnd(1,4),energy:state.energy-rnd(6,10)});
+        setState(x=>({...x,log:[...x.log,{t:"【行动】分析&写作：补全统计学与图表注释，论文结构更清晰。",type:"action"}]}));
+        nextWeek();
+      };
+      const network=()=>{
+        const got=chance(0.15);
+        apply({survival:state.survival+rnd(2,5),stress:state.stress-rnd(2,6),research:state.research+(got?6:0)});
+        setState(x=>({...x,log:[...x.log,{t:got?"【行动】学术社交：拿到小额基金，买到关键对照。":"【行动】学术社交：结识同行，收获复现经验。",type:"action"}]}));
+        nextWeek();
+      };
+      const study=()=>{
+        apply({novelty:state.novelty+rnd(4,8),resilience:state.resilience+1,stress:state.stress+rnd(1,3),energy:state.energy-rnd(4,7)});
+        setState(x=>({...x,log:[...x.log,{t:"【行动】研读文献：灵感闪现，完善对照与统计。",type:"action"}]}));
+        nextWeek();
+      };
+      const rest=()=>{
+        apply({stress:state.stress-rnd(8,16),energy:state.energy+rnd(12,24),fans:state.fans+(chance(0.2)?rnd(20,60):0)});
+        setState(x=>({...x,log:[...x.log,{t:chance(0.1)?"【行动】休息：睡前灵感，一个更优对照设计！":"【行动】休息：摸鱼半天，神清气爽。",type:"action"}]}));
+        nextWeek();
+      };
+      const proposal=()=>{
+        const m=weekToMonth(state.week);
+        const active=GRANT_WINDOWS.filter(g=>g.months.includes(m));
+        let w=state.writing+rnd(2,4), r=state.research+rnd(2,4), stress=state.stress+rnd(6,10), tag="常规写标书";
+        if(active.length){ const g=active[rnd(0,active.length-1)]; w+=g.bonus.writing; r+=g.bonus.research; stress+=g.stress; tag=`${g.name} 窗口冲刺`; }
+        apply({writing:w,research:r,stress,energy:state.energy-rnd(6,10)});
+        setState(x=>({...x,log:[...x.log,{t:`【行动】${tag}：补充研究基础与经费论证。`,type:"action"}]}));
+        nextWeek();
+      };
+      const submitNature=()=>{
+        if(!state.mentor){setMsg("先完成导师确认再投稿。");return;}
+        if(state.submission) return;
+        if(state.dataQuality<60 || state.novelty<60 || state.figures<50){setMsg("建议数据质量/创新度/图表 ≥ 60/60/50 再投。");return;}
+        const review=evaluateSubmission(state); setState(x=>({...x,submission:review,phase:"review"}));
+      };
+      const handleReview=(op)=>{
+        if(!state.submission) return;
+        const {decision,score,reviews}=state.submission;
+        if(op==="accept" && decision==="accept"){ setState(x=>({...x,natureAccepted:true,phase:"end"})); return; }
+        if(op==="revise"){
+          apply({dataQuality:state.dataQuality+rnd(6,12),figures:state.figures+rnd(6,12),writing:state.writing+rnd(2,5),stress:state.stress+rnd(6,10),energy:state.energy-rnd(6,10),research:state.research+rnd(4,8)});
+          setState(x=>({...x,log:[...x.log,{t:`【系统】根据评审完成补实验与重写（评分：${score}）。`,type:"sys"},...reviews.map(r=>({t:`${r.reviewer}: ${r.comment}`,type:"review"}))],submission:null,phase:"play"}));
+          return;
+        }
+        if(op==="withdraw"){ apply({stress:state.stress-6,resilience:state.resilience+1}); setState(x=>({...x,submission:null,log:[...x.log,{t:"【系统】转投/暂缓，总结经验教训。",type:"sys"}],phase:"play"})); }
+      };
+      const reset=()=>setState(START);
+      const canSubmit = useMemo(()=> state.dataQuality>=60 && state.novelty>=60 && state.figures>=50, [state]);
+
+      return (
+        <div className="min-h-screen w-full bg-gradient-to-b from-gray-50 to-white text-gray-900">
+          <div className="max-w-6xl mx-auto p-4 md:p-6 lg:p-8">
+            <header className="mb-6">
+              <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight">《科研人生：回合制文字模拟游戏》-学术攀登</h1>
+              <p className="text-gray-600">单页可分享版本</p>
+            </header>
+
+            {state.phase === "match" && (
+              <div className="bg-white border rounded-2xl p-4 mb-6">
+                <div className="text-sm text-gray-600 mb-2">写下你的需求（研究方向/想学技术/过往技能/价值观）：</div>
+                <textarea value={state.needsText} onChange={(e)=> setState({ ...state, needsText: e.target.value })} rows={3} className="w-full rounded-xl border p-2 text-sm" placeholder="例：想做单细胞免疫图谱，已有WB/流式基础，期望学习ChIP-seq与ATAC-seq，重视方法学严谨与开放合作。" />
+                <div className="mt-3 text-xs text-gray-500">识别到的关键词：{parseNeeds(state.needsText).length? parseNeeds(state.needsText).join("，"): "（暂无，试着写“单细胞/ATAC/LC-MS/Cryo-EM/IgY/AI”等）"}</div>
+
+                <div className="mt-4 grid md:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {rankedMentors.map(({ m, score }) => (
+                    <div key={m.key} className="border rounded-xl p-3 bg-gray-50">
+                      <div className="flex items-center justify-between">
+                        <div className="font-semibold">{m.name}</div>
+                        <div className="text-xs text-gray-600">匹配度：{score}</div>
+                      </div>
+                      <div className="text-xs text-gray-600 mt-1">研究方向：{m.directions.join("、")}</div>
+                      <div className="text-xs text-gray-600">方法专长：{m.methods.join("、")}</div>
+                      <div className="text-xs text-gray-500 mt-1">培养风格：{m.style}</div>
+                      <div className="text-xs text-gray-500">简历要点：{m.highlights.join("；")}</div>
+                      <div className="mt-2 flex gap-2">
+                        <button onClick={()=> { const scoreVal = matchScore(m, parseNeeds(state.needsText)); requestMentor(m, scoreVal); }} className="px-3 py-1 rounded-lg border text-sm hover:bg-white">申请沟通</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="mt-4 text-xs text-gray-500">* 本匹配仅示例“互选与调研”的流程，无价值判断；真实选择请参考导师官网与近年论文。</div>
+              </div>
+            )}
+
+            {state.phase !== "match" && (
+              <div className="grid lg:grid-cols-3 gap-6 items-start">
+                <section className="lg:col-span-2 space-y-4">
+                  <div className="bg-white rounded-2xl p-4 border">
+                    <div className="flex flex-wrap items-center gap-3 mb-2">
+                      <StatBadge label="Year" value={state.year} />
+                      <StatBadge label="Week" value={state.week} />
+                      {state.mentor && <StatBadge label="导师" value={state.mentor.name} />}
+                      <StatBadge label="月份" value={weekToMonth(state.week) + "月"} />
+                    </div>
+                    <div className="grid md:grid-cols-2 gap-3">
+                      <Progress label="科研值" value={state.research} />
+                      <Progress label="压力" value={state.stress} color="bg-red-500" />
+                      <Progress label="体力" value={state.energy} color="bg-emerald-500" />
+                      <Progress label="实验技能" value={state.lab} color="bg-indigo-500" />
+                      <Progress label="写作技能" value={state.writing} color="bg-purple-500" />
+                      <Progress label="生存技能" value={state.survival} color="bg-amber-500" />
+                      <Progress label="抗压能力" value={state.resilience} color="bg-teal-500" />
+                    </div>
+                    <div className="grid md:grid-cols-3 gap-3 mt-3">
+                      <Progress label="数据质量" value={state.dataQuality} color="bg-sky-500" />
+                      <Progress label="创新度" value={state.novelty} color="bg-pink-500" />
+                      <Progress label="图表完成度" value={state.figures} color="bg-lime-500" />
+                    </div>
+                  </div>
+
+                  <div className="bg-white rounded-2xl p-4 border">
+                    <div className="mb-2 text-sm text-gray-600">选择本周行动：</div>
+
+                    <div className="grid md:grid-cols-5 gap-2">
+                      <button onClick={() => { doExperiment(); }} className="rounded-xl border bg-gray-50 hover:bg-white hover:shadow transition px-3 py-2 text-sm text-left">
+                        <div className="font-medium">做实验</div>
+                        <div className="text-xs text-gray-500 mt-0.5">失败将给出具体排查建议</div>
+                      </button>
+                      <button onClick={() => analyzeWrite()} className="rounded-xl border bg-gray-50 hover:bg-white hover:shadow transition px-3 py-2 text-sm text-left">
+                        <div className="font-medium">分析&写作</div>
+                        <div className="text-xs text-gray-500 mt-0.5">提升图表与写作，减少返工</div>
+                      </button>
+                      <button onClick={() => proposal()} className="rounded-xl border bg-gray-50 hover:bg-white hover:shadow transition px-3 py-2 text-sm text-left">
+                        <div className="font-medium">写标书</div>
+                        <div className="text-xs text-gray-500 mt-0.5">窗口期加成（国1-3、省3-5、市4-6）</div>
+                      </button>
+                      <button onClick={() => network()} className="rounded-xl border bg-gray-50 hover:bg白 hover:shadow transition px-3 py-2 text-sm text-left">
+                        <div className="font-medium">学术社交</div>
+                        <div className="text-xs text-gray-500 mt-0.5">偶得资源/合作</div>
+                      </button>
+                      <button onClick={() => study()} className="rounded-xl border bg-gray-50 hover:bg-white hover:shadow transition px-3 py-2 text-sm text-left">
+                        <div className="font-medium">研读文献</div>
+                        <div className="text-xs text-gray-500 mt-0.5">提升创新度与思路</div>
+                      </button>
+                      <button onClick={() => rest()} className="rounded-xl border bg-gray-50 hover:bg-white hover:shadow transition px-3 py-2 text-sm text-left">
+                        <div className="font-medium">休息</div>
+                        <div className="text-xs text-gray-500 mt-0.5">恢复体力，降低压力</div>
+                      </button>
+                    </div>
+
+                    <div className="mt-3 text-sm">
+                      <div className="text-gray-600 mb-1">（可选）本周计划做的实验：</div>
+                      <select value={state.chosenTech} onChange={(e)=> setState({ ...state, chosenTech: e.target.value })} className="border rounded-lg px-2 py-1 text-sm">
+                        <option value="">随机选择</option>
+                        {TECH_LIST.map(t=> <option key={t} value={t}>{t}</option>)}
+                      </select>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2 mt-3">
+                      <button onClick={() => submitNature()} className={"px-3 py-2 rounded-xl text-sm border " + ( (state.dataQuality>=60 && state.novelty>=60 && state.figures>=50) ? "bg-black text-white hover:opacity-90" : "bg-gray-100 text-gray-500 cursor-not-allowed")}>
+                        投稿 Nature {(state.dataQuality>=60 && state.novelty>=60 && state.figures>=50) ? "（可投）" : "（条件未达成）"}
+                      </button>
+                      <button onClick={() => setState(START)} className="px-3 py-2 rounded-xl text-sm border hover:bg-white">重新开始</button>
+                    </div>
+
+                    {msg && <div className="mt-3 text-sm text-rose-600">{msg}</div>}
+                  </div>
+
+                  {state.phase === "review" && state.submission && (
+                    <div className="bg-white rounded-2xl p-4 border">
+                      <div className="flex items-center justify-between">
+                        <h3 className="font-semibold">Nature 审稿结果（综合分：{state.submission.score}）</h3>
+                        <span className="text-xs rounded-full px-2 py-1 border bg-gray-50">{state.submission.decision === "accept" ? "有望接收" : state.submission.decision === "major" ? "大修" : "拒稿"}</span>
+                      </div>
+                      <ul className="list-disc ml-5 mt-2 text-sm text-gray-700 space-y-1">
+                        {state.submission.reviews.map((r, i) => (<li key={i}><span className="font-medium">{r.reviewer}：</span>{r.comment}</li>))}
+                      </ul>
+                      <div className="flex gap-2 mt-4">
+                        {state.submission.decision === "accept" && (
+                          <button onClick={() => { setState((x)=> ({ ...x, natureAccepted: true, phase: "end" })); }} className="px-3 py-2 rounded-xl text-sm border bg-black text-white">接受录用</button>
+                        )}
+                        {state.submission.decision !== "accept" && (
+                          <button onClick={() => {
+                            const score = state.submission.score;
+                            const reviews = state.submission.reviews;
+                            apply({ dataQuality: state.dataQuality + rnd(6,12), figures: state.figures + rnd(6,12), writing: state.writing + rnd(2,5), stress: state.stress + rnd(6,10), energy: state.energy - rnd(6,10), research: state.research + rnd(4,8) });
+                            setState((x)=> ({ ...x, log: [...x.log, { t: `【系统】根据评审完成补实验与重写（评分：${score}）。`, type: "sys" }, ...reviews.map(r=>({ t: `${r.reviewer}: ${r.comment}`, type: "review" }))], submission: null, phase: "play" }));
+                          }} className="px-3 py-2 rounded-xl text-sm border hover:bg-white">根据意见大修</button>
+                        )}
+                        <button onClick={() => {
+                          apply({ stress: state.stress - 6, resilience: state.resilience + 1 });
+                          setState((x)=> ({ ...x, submission: null, log: [...x.log, { t: "【系统】转投/暂缓，总结经验教训。", type: "sys" }], phase: "play" }));
+                        }} className="px-3 py-2 rounded-xl text-sm border hover:bg-white">转投/暂缓</button>
+                      </div>
+                    </div>
+                  )}
+
+                  {state.phase === "end" && (
+                    <div className="bg-white rounded-2xl p-6 border">
+                      {(() => { const e = getEnding(state); return (
+                        <div>
+                          <h3 className="text-xl font-bold mb-1">{e?.title}</h3>
+                          <p className="text-gray-700">{e?.desc}</p>
+                          <div className="grid md:grid-cols-2 gap-3 mt-4">
+                            <div className="bg-gray-50 rounded-xl p-3 border">
+                              <div className="font-semibold mb-1">毕业战绩</div>
+                              <div className="text-sm text-gray-700">科研值：{state.research} · 粉丝：{state.fans} · 数据/创新/图表：{state.dataQuality}/{state.novelty}/{state.figures}</div>
+                            </div>
+                            <div className="bg-gray-50 rounded-xl p-3 border">
+                              <div className="font-semibold mb-1">技能光谱</div>
+                              <div className="text-sm text-gray-700">实验/写作/生存/抗压：{state.lab}/{state.writing}/{state.survival}/{state.resilience}</div>
+                            </div>
+                          </div>
+                          <button onClick={() => setState(START)} className="mt-4 px-4 py-2 rounded-xl text-sm border hover:bg-white">再来一局</button>
+                        </div>
+                      ); })()}
+                    </div>
+                  )}
+                </section>
+
+                <aside className="space-y-4">
+                  <div className="bg-white rounded-2xl p-4 border sticky top-4">
+                    <div className="font-semibold mb-1">实验日志</div>
+                    <div className="text-xs text-gray-500 mb-3">会记录具体实验与失败排查建议。</div>
+                    <div className="max-h-[60vh] overflow-y-auto space-y-2 pr-1">
+                      {state.log.slice().reverse().map((l, idx) => (
+                        <div key={idx} className={"text-sm leading-snug border rounded-lg p-2 " + (l.type === "event" ? "bg-amber-50 border-amber-200" : l.type === "action" ? "bg-blue-50 border-blue-200" : l.type === "review" ? "bg-rose-50 border-rose-200" : "bg-gray-50 border-gray-200")}>{l.t}</div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="bg-white rounded-2xl p-4 border">
+                    <div className="font-semibold mb-1">投稿/基金提示</div>
+                    <ul className="text-sm text-gray-700 list-disc ml-5 space-y-1">
+                      <li>建议数据质量≥60、创新度≥60、图表≥50后再尝试投稿 Nature。</li>
+                      <li>压力≥100 将触发“崩溃退学”。注意休息！</li>
+                      <li>满 3 年自动结算；科研值≥60可触发“顺利毕业”。</li>
+                    </ul>
+                    <div className="mt-3 p-3 rounded-lg border bg-gray-50 text-xs text-gray-700">
+                      {(() => {
+                        const m = weekToMonth(state.week);
+                        const active = GRANT_WINDOWS.filter(g => g.months.includes(m));
+                        return (
+                          <div>
+                            <div className="font-semibold mb-1">当前月份：{m} 月</div>
+                            {active.length ? (
+                              <ul className="list-disc ml-4 space-y-1">
+                                {active.map(g => (<li key={g.key}>{g.name} 申报窗口进行中（建议本月多<i>写标书</i>）。</li>))}
+                              </ul>
+                            ) : (
+                              <div>当前无主要窗口，建议积累数据与文书素材。</div>
+                            )}
+                            <div className="mt-2 text-[11px] text-gray-500">注：时间为常见申报月份的近似窗口，用于游戏演示；真实时间以各地科技厅/基金委官网为准。</div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  </div>
+                </aside>
+              </div>
+            )}
+
+            <footer className="mt-8 text-xs text-gray-500"><a href="index.html" class="underline">返回作品集入口（Working）</a> · © 作者：朱瑶君，联系：17791021764z@gmail.com</footer>
+          </div>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
