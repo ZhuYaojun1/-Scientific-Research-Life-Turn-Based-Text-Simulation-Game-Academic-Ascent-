@@ -1,0 +1,2 @@
+# -Scientific-Research-Life-Turn-Based-Text-Simulation-Game-Academic-Ascent-
+Scientific Research Life: Turn-Based Text Simulation Game – Academic Ascent offers a glimpse into academia, from lab work to publications, but remains a rough prototype. Its simple text-based system limits immersion. We envision professional scholars refining it into Academic Journey, a rich, AI-driven, UE5 simulation of the real research world.
